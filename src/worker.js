@@ -9,6 +9,8 @@ const GIFT_PRICES = new Set([
   "price_1UZtXLB5q6kLPMWo7jZH2oj1", // Early Bird (two places) £99
   "price_1UZtbQB5q6kLPMWoviiJprZv", // Companion Ticket (two places) £159
 ]);
+// Tyula's email engine: its thank-you page offers her list (opt-in box) and the buyer survey for this order.
+const ENGINE_THANKS = "https://m.divinereconnection.com/thanks?s=";
 
 export default {
   async fetch(request, env) {
@@ -36,7 +38,7 @@ async function thankYou(url, env) {
   const prices = (s.line_items?.data || []).map(li => li.price?.id);
   const eligible = prices.some(p => GIFT_PRICES.has(p));
   const buyer = s.customer_details?.name?.split(" ")[0] || "";
-  if (!eligible) return page(thanksOnly(buyer));
+  if (!eligible) return page(thanksOnly(buyer, sid));
 
   const code = await codeFor(sid, env);
   // Create (idempotent: same session always maps to the same code).
@@ -52,7 +54,7 @@ async function thankYou(url, env) {
     promo = list?.data?.[0];
     if (!promo) return page(generic("we couldn't create the gift code — email Tyularose@gmail.com and we'll send it by hand"));
   }
-  return page(giftPage(buyer, promo.code));
+  return page(giftPage(buyer, promo.code, sid));
 }
 
 async function codeFor(sid, env) {
@@ -120,7 +122,19 @@ a{color:#86590c}
 </style></head><body><div class="wrap">${body}</div></body></html>`;
 }
 
-function giftPage(buyer, code) {
+// Only shown for a verified, paid Checkout Session (sid already matched /^cs_(live|test)_[A-Za-z0-9]+$/).
+function nextStep(sid) {
+  if (!sid) return "";
+  const href = ENGINE_THANKS + encodeURIComponent(sid);
+  return `
+<div class="card">
+  <p class="eyebrow" style="margin-bottom:6px">One last step</p>
+  <p>Three quick questions to help Tyula prepare for 3 January.</p>
+  <a class="btn" href="${esc(href)}">Answer 3 quick questions</a>
+</div>`;
+}
+
+function giftPage(buyer, code, sid) {
   const claimUrl = `https://divinereconnection.com/claim?code=${encodeURIComponent(code)}`;
   const msg = `I've reserved you a place on UN-DO — a 33-day journey of presence starting 3 January. Claim your place here (it's already paid for): ${claimUrl}`;
   const wa = `https://wa.me/?text=${encodeURIComponent(msg)}`;
@@ -141,15 +155,17 @@ function giftPage(buyer, code) {
   </div>
   <p class="muted" style="margin-top:14px">They claim it at <a href="${esc(claimUrl)}">divinereconnection.com/claim</a>. Keep this page or screenshot the code; we also have it on file if it's lost.</p>
 </div>
+${nextStep(sid)}
 <p class="muted">Questions? <a href="mailto:Tyularose@gmail.com">Tyularose@gmail.com</a> · With love, Tyula</p>`;
 }
 
-function thanksOnly(buyer) {
+function thanksOnly(buyer, sid) {
   return `
 <div class="disc"></div>
 <p class="eyebrow">Welcome to the circle</p>
 <h1>${buyer ? esc(buyer) + ", your" : "Your"} place is reserved.</h1>
 <p>A receipt is on its way to your inbox. On 1 January you'll receive the WhatsApp circle link and your UN-DO ebook, and we gather live on Zoom on <strong>Sunday 3 January at 12pm GMT</strong>.</p>
+${nextStep(sid)}
 <p class="muted">Questions? <a href="mailto:Tyularose@gmail.com">Tyularose@gmail.com</a> · With love, Tyula</p>`;
 }
 
