@@ -3,6 +3,8 @@
 // Everything else is served from ./public by the assets binding.
 
 const STRIPE = "https://api.stripe.com/v1";
+// Pinned so a change to the account's default API version can't silently break these calls.
+const STRIPE_VERSION = "2026-10-28.endive";
 const COUPON = "COMPANION_GIFT";                       // 100% off, Standard product only
 const CLAIM_LINK = "https://buy.stripe.com/6oUcN4gDB9OMeecdkm3ZK01"; // Standard (one place)
 const GIFT_PRICES = new Set([
@@ -42,8 +44,10 @@ async function thankYou(url, env) {
 
   const code = await codeFor(sid, env);
   // Create (idempotent: same session always maps to the same code).
+  // Since API 2025-09-30.clover a promotion code names its coupon via promotion[type]/promotion[coupon].
   let promo = await stripe(env, "/promotion_codes", {
-    coupon: COUPON, code, max_redemptions: 1, active: true,
+    "promotion[type]": "coupon", "promotion[coupon]": COUPON,
+    code, max_redemptions: 1, active: true,
     "metadata[checkout_session]": sid,
     "metadata[buyer_email]": s.customer_details?.email || "",
     "metadata[buyer_name]": s.customer_details?.name || "",
@@ -68,7 +72,7 @@ async function codeFor(sid, env) {
 }
 
 async function stripe(env, path, form) {
-  const init = { headers: { Authorization: `Bearer ${env.STRIPE_KEY}` } };
+  const init = { headers: { Authorization: `Bearer ${env.STRIPE_KEY}`, "Stripe-Version": STRIPE_VERSION } };
   if (form) {
     init.method = "POST";
     init.headers["Content-Type"] = "application/x-www-form-urlencoded";
