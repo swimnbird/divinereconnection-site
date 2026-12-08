@@ -35,12 +35,17 @@ async function thankYou(url, env) {
 
   const s = await stripe(env, `/checkout/sessions/${sid}?expand[]=line_items`);
   if (!s || s.error) return page(generic());
-  if (s.payment_status !== "paid") return page(generic());
+  // A friend claiming a gift place pays nothing: the code covers it all (amount_subtotal is before discounts, amount_total after).
+  // Stripe may then say "no_payment_required" rather than "paid". Gift codes are only ever made for a real, paid order.
+  const paid = s.payment_status === "paid";
+  const free = s.status === "complete" && s.payment_status === "no_payment_required";
+  if (!paid && !free) return page(generic());
+  const gift = s.amount_total === 0 && (s.amount_subtotal || 0) > 0;
 
   const prices = (s.line_items?.data || []).map(li => li.price?.id);
-  const eligible = prices.some(p => GIFT_PRICES.has(p));
+  const eligible = paid && prices.some(p => GIFT_PRICES.has(p));
   const buyer = s.customer_details?.name?.split(" ")[0] || "";
-  if (!eligible) return page(thanksOnly(buyer, sid));
+  if (!eligible) return page(thanksOnly(buyer, sid, gift));
 
   const code = await codeFor(sid, env);
   // Create (idempotent: same session always maps to the same code).
@@ -127,9 +132,16 @@ a{color:#86590c}
 }
 
 // Only shown for a verified, paid Checkout Session (sid already matched /^cs_(live|test)_[A-Za-z0-9]+$/).
-function nextStep(sid) {
+// A gift place gets no questions: the email engine's page offers Tyula's list only (its survey is off for gift places).
+function nextStep(sid, gift) {
   if (!sid) return "";
   const href = ENGINE_THANKS + encodeURIComponent(sid);
+  if (gift) return `
+<div class="card">
+  <p class="eyebrow" style="margin-bottom:6px">Stay in touch</p>
+  <p>Would you like Tyula's emails about the journey?</p>
+  <a class="btn" href="${esc(href)}">Yes, show me</a>
+</div>`;
   return `
 <div class="card">
   <p class="eyebrow" style="margin-bottom:6px">One last step</p>
@@ -163,13 +175,13 @@ ${nextStep(sid)}
 <p class="muted">Questions? <a href="mailto:Tyularose@gmail.com">Tyularose@gmail.com</a> · With love, Tyula</p>`;
 }
 
-function thanksOnly(buyer, sid) {
+function thanksOnly(buyer, sid, gift) {
   return `
 <div class="disc"></div>
 <p class="eyebrow">Welcome to the circle</p>
 <h1>${buyer ? esc(buyer) + ", your" : "Your"} place is reserved.</h1>
 <p>A receipt is on its way to your inbox. On 1 January you'll receive the WhatsApp circle link and your UN-DO ebook, and we gather live on Zoom on <strong>Sunday 3 January at 12pm GMT</strong>.</p>
-${nextStep(sid)}
+${nextStep(sid, gift)}
 <p class="muted">Questions? <a href="mailto:Tyularose@gmail.com">Tyularose@gmail.com</a> · With love, Tyula</p>`;
 }
 
